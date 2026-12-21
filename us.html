@@ -1198,6 +1198,7 @@ body::before{content:'';position:fixed;inset:0;background:radial-gradient(ellips
       </div>
     </div>
     <div style="display:flex;align-items:center;gap:6px;flex-shrink:0">
+      <div id="us-sess" onclick="usSessToggle(event)" title="US market session right now. Click for session times in IST."><div class="ss-dot"></div><span class="ss-txt">US session…</span><div id="us-sess-pop"></div></div>
       <div class="live-pill" id="live-pill" style="display:none"><div class="live-dot"></div>LIVE</div>
       <div style="position:relative;margin-left:auto">
         <input type="text" id="global-search" placeholder="🔍 Search stock..." oninput="globalSearch(this.value)" style="background:var(--bg2);border:1px solid var(--border2);border-radius:20px;padding:5px 12px 5px 12px;color:var(--text);font-size:12px;outline:none;width:160px;font-family:'Barlow',sans-serif" title="Search by stock symbol across all visible tabs">
@@ -21576,5 +21577,98 @@ window.addEventListener('load',function(){
  }catch(e){console.error('auto-login:',e);}
 });
 </script>
+<!-- ═══ US SESSION BADGE (23/5 trading) — added 21 Dec 2026 ═══ -->
+<style>
+#us-sess{position:relative;display:flex;align-items:center;gap:6px;padding:4px 10px;border-radius:99px;font-size:10px;font-weight:600;letter-spacing:.3px;cursor:pointer;white-space:nowrap;border:1px solid var(--border2);background:var(--bg2);color:var(--text)}
+#us-sess .ss-dot{width:7px;height:7px;border-radius:50%;background:var(--text2)}
+#us-sess .ss-left{color:var(--text2);font-weight:500}
+#us-sess.s-regular .ss-dot{background:var(--green)}
+#us-sess.s-pre .ss-dot{background:var(--amber)}
+#us-sess.s-after .ss-dot{background:var(--cyan)}
+#us-sess.s-overnight .ss-dot{background:var(--purple,#a78bfa)}
+#us-sess.s-regular,#us-sess.s-pre,#us-sess.s-after,#us-sess.s-overnight{border-color:var(--border3)}
+#us-sess-pop{display:none;position:absolute;top:calc(100% + 8px);left:0;z-index:9999;width:430px;padding:12px 14px;border-radius:10px;background:var(--bg1);border:1px solid var(--border3);box-shadow:0 8px 24px rgba(0,0,0,.35);font-size:11px;font-weight:400;line-height:1.5;color:var(--text);white-space:normal;cursor:default}
+#us-sess-pop.open{display:block}
+#us-sess-pop h4{margin:0 0 6px;font-size:12px}
+#us-sess-pop table{width:100%;border-collapse:collapse;margin:6px 0}
+#us-sess-pop td{padding:3px 6px;white-space:nowrap;border-bottom:1px solid var(--border)}
+#us-sess-pop td.now{color:var(--green);font-weight:700}
+#us-sess-pop .note{color:var(--text2);font-size:10px;margin-top:6px}
+@media print{#us-sess{display:none!important}}
+</style>
+<script>
+(function(){
+  // NYSE/Nasdaq full-day holidays and 1 PM early closes (source: NYSE holiday calendar, verified 21 Dec 2026)
+  var HOL={'2026-01-01':1,'2026-01-19':1,'2026-02-16':1,'2026-04-03':1,'2026-05-25':1,'2026-06-19':1,'2026-07-03':1,'2026-09-07':1,'2026-11-26':1,'2026-12-25':1,
+           '2027-01-01':1,'2027-01-18':1,'2027-02-15':1,'2027-03-26':1,'2027-05-31':1,'2027-06-18':1,'2027-07-05':1,'2027-09-06':1,'2027-11-25':1,'2027-12-24':1};
+  var EARLY={'2026-11-27':1,'2026-12-24':1,'2027-11-26':1};
+  var FMT=new Intl.DateTimeFormat('en-US',{timeZone:'America/New_York',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23',weekday:'short'});
+  function et(ms){var o={};FMT.formatToParts(new Date(ms)).forEach(function(p){o[p.type]=p.value;});
+    return {date:o.year+'-'+o.month+'-'+o.day,min:(+o.hour%24)*60+(+o.minute),wd:o.weekday};}
+  function addDays(ds,n){var d=new Date(ds+'T12:00:00Z');d.setUTCDate(d.getUTCDate()+n);return d.toISOString().slice(0,10);}
+  function isTD(ds){var w=new Date(ds+'T12:00:00Z').getUTCDay();return w>0&&w<6&&!HOL[ds];}
+  function closeMin(ds){return EARLY[ds]?780:960;}
+  function lateEnd(ds){return EARLY[ds]?1020:1200;}
+  var NAMES={overnight:'Overnight',pre:'Pre-market',regular:'Regular',after:'After-hours',paused:'Paused',closed:'Closed'};
+  function sess(ms){
+    var p=et(ms),d=p.date,m=p.min,td=isTD(d),tdNext=isTD(addDays(d,1));
+    if(td){
+      if(m<240)return 'overnight';
+      if(m<570)return 'pre';
+      if(m<closeMin(d))return 'regular';
+      if(m<lateEnd(d))return 'after';
+      if(m<1260)return tdNext?'paused':'closed';
+      return tdNext?'overnight':'closed';
+    }
+    return (m>=1260&&tdNext)?'overnight':'closed';
+  }
+  function nextChange(ms,cur){
+    var t=Math.floor(ms/60000)*60000+60000;
+    for(var i=0;i<6*1440;i++,t+=60000){var s=sess(t);if(s!==cur)return {t:t,s:s};}
+    return null;
+  }
+  function dur(x){var h=Math.floor(x/3600000),m=Math.round((x%3600000)/60000);if(m===60){h++;m=0;}
+    return h>=48?Math.floor(h/24)+'d '+(h%24)+'h':(h?h+'h ':'')+m+'m';}
+  // ET wall clock -> real time, for showing session times in IST
+  function etToMs(ds,min){var g=Date.UTC(+ds.slice(0,4),+ds.slice(5,7)-1,+ds.slice(8,10),Math.floor(min/60),min%60)+5*3600000;
+    for(var k=0;k<3;k++){var p=et(g),diff=(p.date===ds?0:(p.date<ds?1440:-1440))+min-p.min;g+=diff*60000;}return g;}
+  var IST=new Intl.DateTimeFormat('en-IN',{timeZone:'Asia/Kolkata',hour:'numeric',minute:'2-digit',hour12:true,weekday:'short'});
+  function ist(ms){return IST.format(new Date(ms));}
+  function etLbl(min){var h=Math.floor(min/60)%24,mm=min%60,ap=h<12?'AM':'PM',h12=h%12||12;return h12+(mm?':'+(mm<10?'0':'')+mm:'')+' '+ap;}
+  function nextTD(ds){for(var i=0;i<10;i++){if(isTD(ds))return ds;ds=addDays(ds,1);}return ds;}
+  function popHTML(now,cur){
+    var p=et(now),d=(p.min>=1260&&isTD(addDays(p.date,1)))?addDays(p.date,1):p.date;d=nextTD(d);
+    var prev=addDays(d,-1),c=closeMin(d),l=lateEnd(d);
+    var rows=[['overnight','Overnight',prev,1260,d,240],['pre','Pre-market',d,240,d,570],['regular','Regular',d,570,d,c],['after','After-hours',d,c,d,l]];
+    var h='<h4>US market sessions · trading day '+d+(EARLY[d]?' (early close)':'')+'</h4><table>';
+    rows.forEach(function(r){var a=etToMs(r[2],r[3]),b=etToMs(r[4],r[5]);
+      h+='<tr><td class="'+(r[0]===cur?'now':'')+'">'+(r[0]===cur?'▶ ':'')+r[1]+'</td><td>'+etLbl(r[3])+'–'+etLbl(r[5])+' ET</td><td>'+ist(a)+' – '+ist(b)+' IST</td></tr>';});
+    h+='</table><div class="note">Paused 8–9 PM ET between sessions. No overnight session Friday night, Saturday, or the evening before a market holiday.<br>'+
+       'Overnight trading is thin (about 1% of volume). Dashboard prices and scans use the <b>regular session</b> only — our data source (Yahoo) carries no overnight trades.</div>';
+    return h;
+  }
+  function render(){
+    var el=document.getElementById('us-sess');if(!el)return;
+    var now=Date.now(),cur=sess(now),nx=nextChange(now,cur);
+    el.className='s-'+cur;
+    var txt=NAMES[cur];
+    if(nx){txt+=' <span class="ss-left">· '+(cur==='closed'||cur==='paused'?NAMES[nx.s].toLowerCase()+' in ':'ends in ')+dur(nx.t-now)+'</span>';}
+    el.querySelector('.ss-txt').innerHTML=txt;
+    var pop=document.getElementById('us-sess-pop');if(pop&&pop.classList.contains('open'))pop.innerHTML=popHTML(now,cur);
+    el.title='US market session right now (New York time). Updates every 30 seconds. Click for today\'s session times in IST.';
+  }
+  window.usSessToggle=function(e){
+    var pop=document.getElementById('us-sess-pop');if(!pop)return;
+    if(e&&pop.contains(e.target))return;
+    pop.classList.toggle('open');if(pop.classList.contains('open'))pop.innerHTML=popHTML(Date.now(),sess(Date.now()));
+  };
+  document.addEventListener('click',function(e){var b=document.getElementById('us-sess'),p=document.getElementById('us-sess-pop');
+    if(b&&p&&!b.contains(e.target))p.classList.remove('open');});
+  window.__usSess={sess:sess,et:et,etToMs:etToMs};
+  function start(){render();window.__usSessTimer=setInterval(render,30000);}
+  if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',start);else start();
+})();
+</script>
+
 </body>
 </html
