@@ -1201,6 +1201,7 @@ body::before{content:'';position:fixed;inset:0;background:radial-gradient(ellips
       </div>
     </div>
     <div style="display:flex;align-items:center;gap:6px;flex-shrink:0">
+      <div id="in-sess" onclick="inSessToggle(event)" title="NSE market session right now. Click for session times."><div class="ss-dot"></div><span class="ss-txt">NSE session…</span><div id="in-sess-pop"></div></div>
       <div class="live-pill" id="live-pill" style="display:none"><div class="live-dot"></div>LIVE</div>
       <div style="position:relative;margin-left:auto">
         <input type="text" id="global-search" placeholder="🔍 Search stock..." oninput="globalSearch(this.value)" style="background:var(--bg2);border:1px solid var(--border2);border-radius:20px;padding:5px 12px 5px 12px;color:var(--text);font-size:12px;outline:none;width:160px;font-family:'Barlow',sans-serif" title="Search by stock symbol across all visible tabs">
@@ -22205,5 +22206,65 @@ window.addEventListener('load',function(){
  }catch(e){console.error('auto-login:',e);}
 });
 </script>
+<!-- ═══ NSE SESSION BADGE — added 21 Dec 2026 ═══ -->
+<style>
+#in-sess{position:relative;display:flex;align-items:center;gap:6px;padding:4px 10px;border-radius:99px;font-size:10px;font-weight:600;letter-spacing:.3px;cursor:pointer;white-space:nowrap;border:1px solid var(--border2);background:var(--bg2);color:var(--text)}
+#in-sess .ss-dot{width:7px;height:7px;border-radius:50%;background:var(--text2)}
+#in-sess .ss-left{color:var(--text2);font-weight:500}
+#in-sess.s-market .ss-dot{background:var(--green)}
+#in-sess.s-preopen .ss-dot{background:var(--amber)}
+#in-sess.s-closing .ss-dot{background:var(--cyan)}
+#in-sess.s-market,#in-sess.s-preopen,#in-sess.s-closing{border-color:var(--border3)}
+#in-sess-pop{display:none;position:absolute;top:calc(100% + 8px);left:0;z-index:9999;width:360px;padding:12px 14px;border-radius:10px;background:var(--bg1);border:1px solid var(--border3);box-shadow:0 8px 24px rgba(0,0,0,.35);font-size:11px;font-weight:400;line-height:1.5;color:var(--text);white-space:normal;cursor:default}
+#in-sess-pop.open{display:block}
+#in-sess-pop h4{margin:0 0 6px;font-size:12px}
+#in-sess-pop table{width:100%;border-collapse:collapse;margin:6px 0}
+#in-sess-pop td{padding:3px 6px;white-space:nowrap;border-bottom:1px solid var(--border)}
+#in-sess-pop td.now{color:var(--green);font-weight:700}
+#in-sess-pop .note{color:var(--text2);font-size:10px;margin-top:6px}
+@media print{#in-sess{display:none!important}}
+</style>
+<script>
+(function(){
+  // NSE equity/F&O weekday trading holidays still ahead (official 2026 list, NSE circular NSE/FAOP/71777).
+  // 2027 list: add here once NSE publishes its 2027 circular.
+  var HOL={'2026-12-25':'Christmas'};
+  var FMT=new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Kolkata',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'});
+  function ist(ms){var o={};FMT.formatToParts(new Date(ms)).forEach(function(p){o[p.type]=p.value;});
+    return {date:o.year+'-'+o.month+'-'+o.day,min:(+o.hour%24)*60+(+o.minute)};}
+  function isTD(ds){var w=new Date(ds+'T12:00:00Z').getUTCDay();return w>0&&w<6&&!HOL[ds];}
+  var NAMES={preopen:'Pre-open',market:'Market open',closing:'Closing session',closed:'Closed'};
+  function sess(ms){var p=ist(ms);if(!isTD(p.date))return 'closed';var m=p.min;
+    if(m>=540&&m<555)return 'preopen';if(m>=555&&m<930)return 'market';if(m>=940&&m<960)return 'closing';return 'closed';}
+  function nextChange(ms,cur){var t=Math.floor(ms/60000)*60000+60000;
+    for(var i=0;i<8*1440;i++,t+=60000){var s=sess(t);if(s!==cur)return {t:t,s:s};}return null;}
+  function dur(x){var h=Math.floor(x/3600000),m=Math.round((x%3600000)/60000);if(m===60){h++;m=0;}
+    return h>=48?Math.floor(h/24)+'d '+(h%24)+'h':(h?h+'h ':'')+m+'m';}
+  function popHTML(cur){
+    var h='<h4>NSE equity &amp; F&amp;O sessions (IST)</h4><table>';
+    [['preopen','Pre-open','9:00 – 9:15 am'],['market','Market open','9:15 am – 3:30 pm'],['closing','Closing session','3:40 – 4:00 pm']].forEach(function(r){
+      h+='<tr><td class="'+(r[0]===cur?'now':'')+'">'+(r[0]===cur?'▶ ':'')+r[1]+'</td><td>'+r[2]+'</td></tr>';});
+    var up=Object.keys(HOL).filter(function(d){return d>=ist(Date.now()).date;}).sort();
+    h+='</table><div class="note">Closed Saturday, Sunday and NSE trading holidays'+(up.length?' · next holiday: <b>'+up[0]+'</b> ('+HOL[up[0]]+')':'')+'.<br>'+
+       'Pre-open: orders collected and the opening price is set; trading starts 9:15. Closing session (3:40–4:00) trades only at the closing price.<br>'+
+       'Holiday list: NSE 2026 official; 2027 dates to be added once NSE publishes them.</div>';
+    return h;
+  }
+  function render(){var el=document.getElementById('in-sess');if(!el)return;
+    var now=Date.now(),cur=sess(now),nx=nextChange(now,cur),txt=NAMES[cur];
+    if(nx)txt+=' <span class="ss-left">· '+(cur==='closed'?(nx.s==='preopen'?'pre-open':NAMES[nx.s].toLowerCase())+' in ':'ends in ')+dur(nx.t-now)+'</span>';
+    el.className='s-'+cur;el.querySelector('.ss-txt').innerHTML=txt;
+    var pop=document.getElementById('in-sess-pop');if(pop&&pop.classList.contains('open'))pop.innerHTML=popHTML(cur);
+    el.title='NSE market session right now (India time). Updates every 30 seconds. Click for session times and the next holiday.';}
+  window.inSessToggle=function(e){var pop=document.getElementById('in-sess-pop');if(!pop)return;if(e&&pop.contains(e.target))return;
+    pop.classList.toggle('open');if(pop.classList.contains('open'))pop.innerHTML=popHTML(sess(Date.now()));};
+  document.addEventListener('click',function(e){var b=document.getElementById('in-sess'),p=document.getElementById('in-sess-pop');
+    if(b&&p&&!b.contains(e.target))p.classList.remove('open');});
+  window.__inSess={sess:sess,nextChange:nextChange,dur:dur};
+  function start(){render();window.__inSessTimer=setInterval(render,30000);}
+  if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',start);else start();
+})();
+</script>
+
 </body>
 </html
